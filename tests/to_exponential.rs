@@ -16,6 +16,38 @@ fn f(f: f64, precision: u8) -> String {
 }
 
 #[test]
+fn omitted_precision_uses_shortest_digits() {
+    let mut buffer = ryu_js::Buffer::new();
+    for (value, expected) in [
+        (0.0, "0e+0"),
+        (-0.0, "0e+0"),
+        (25.0, "2.5e+1"),
+        (-0.125, "-1.25e-1"),
+        (1e-6, "1e-6"),
+        (1e20, "1e+20"),
+        (1e21, "1e+21"),
+        (f64::from_bits(1), "5e-324"),
+        (f64::MAX, "1.7976931348623157e+308"),
+        (f64::NAN, "NaN"),
+        (f64::INFINITY, "Infinity"),
+        (f64::NEG_INFINITY, "-Infinity"),
+    ] {
+        assert_eq!(buffer.format_to_exponential(value, None), expected);
+    }
+}
+
+#[test]
+fn explicit_precision_rounds_ties_to_the_larger_magnitude() {
+    assert_eq!(f(25.0, 0), "3e+1");
+    assert_eq!(f(-25.0, 0), "-3e+1");
+    assert_eq!(f(1.25, 1), "1.3e+0");
+    assert_eq!(f(-99.5, 1), "-1.0e+2");
+    // The nearest binary floats to these decimals lie just below the tie.
+    assert_eq!(f(2.55, 1), "2.5e+0");
+    assert_eq!(f(1.005, 2), "1.00e+0");
+}
+
+#[test]
 fn nan() {
     for fraction_digits in 0..=100u8 {
         assert_eq!(f(f64::NAN, fraction_digits), "NaN");
