@@ -54,6 +54,13 @@ pub use to_fixed::format64_to_fixed;
 #[must_use]
 #[cfg_attr(feature = "no-panic", no_panic)]
 pub unsafe fn format64(f: f64, result: *mut u8) -> usize {
+    format64_shortest::<false>(f, result)
+}
+
+// Both shortest forms use the same round-trippable digits. Only the placement
+// of the decimal point and the exponent differs.
+#[inline]
+pub(crate) unsafe fn format64_shortest<const EXPONENTIAL: bool>(f: f64, result: *mut u8) -> usize {
     debug_assert!(!result.is_null());
 
     let bits = f.to_bits();
@@ -63,6 +70,10 @@ pub unsafe fn format64(f: f64, result: *mut u8) -> usize {
         (bits >> DOUBLE_MANTISSA_BITS) as u32 & ((1u32 << DOUBLE_EXPONENT_BITS) - 1);
 
     if ieee_exponent == 0 && ieee_mantissa == 0 {
+        if EXPONENTIAL {
+            ptr::copy_nonoverlapping(b"0e+0".as_ptr(), result, 4);
+            return 4;
+        }
         *result = b'0';
         return 1;
     }
@@ -80,20 +91,20 @@ pub unsafe fn format64(f: f64, result: *mut u8) -> usize {
     let kk = length + k; // 10^(kk-1) <= v < 10^kk
     debug_assert!(k >= -324);
 
-    if 0 <= k && kk <= 21 {
+    if !EXPONENTIAL && 0 <= k && kk <= 21 {
         // 1234e7 -> 12340000000.0
         write_mantissa_long(v.mantissa, result.offset(index + length));
         for i in length..kk {
             *result.offset(index + i) = b'0';
         }
         index as usize + kk as usize
-    } else if 0 < kk && kk <= 21 {
+    } else if !EXPONENTIAL && 0 < kk && kk <= 21 {
         // 1234e-2 -> 12.34
         write_mantissa_long(v.mantissa, result.offset(index + length + 1));
         ptr::copy(result.offset(index + 1), result.offset(index), kk as usize);
         *result.offset(index + kk) = b'.';
         index as usize + length as usize + 1
-    } else if -6 < kk && kk <= 0 {
+    } else if !EXPONENTIAL && -6 < kk && kk <= 0 {
         // 1234e-6 -> 0.001234
         *result.offset(index) = b'0';
         *result.offset(index + 1) = b'.';
